@@ -42,6 +42,10 @@ fn line_rem(lines: &[&str], given: Sel, expected: &[&str], expected_selection: S
     line_with(Comments { line: Some("rem"), ..Comments::default() }, LineCommentKind::Toggle, true, true, lines, given, expected, expected_selection);
 }
 
+fn line_at_rem(lines: &[&str], given: Sel, expected: &[&str], expected_selection: Sel) {
+    line_with(Comments { line: Some("@REM "), ..Comments::default() }, LineCommentKind::Toggle, true, true, lines, given, expected, expected_selection);
+}
+
 fn line_without_space(lines: &[&str], given: Sel, expected: &[&str], expected_selection: Sel) {
     line_with(Comments { line: Some("!@#"), ..Comments::default() }, LineCommentKind::Toggle, false, true, lines, given, expected, expected_selection);
 }
@@ -159,6 +163,14 @@ mod line_comment {
     #[test]
     fn comment_single_line() {
         line(&["some text", "\tsome more text"], (1, 1, 1, 1), &["!@# some text", "\tsome more text"], (1, 5, 1, 5));
+    }
+
+    #[test]
+    fn issue_352537_comment_token_ending_with_a_space_does_not_get_a_second_space() {
+        line_at_rem(&["echo hello"], (1, 1, 1, 1), &["@REM echo hello"], (1, 6, 1, 6));
+        line_at_rem(&["@REM echo hello"], (1, 6, 1, 6), &["echo hello"], (1, 1, 1, 1));
+        line_at_rem(&["echo first", "    echo second"], (1, 1, 2, 16), &["@REM echo first", "@REM     echo second"], (1, 6, 2, 21));
+        line_at_rem(&["@REM echo first", "@REM     echo second"], (1, 1, 2, 21), &["echo first", "    echo second"], (1, 1, 2, 16));
     }
 
     #[test]

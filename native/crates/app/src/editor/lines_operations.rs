@@ -169,8 +169,10 @@ impl OpenEditor {
             }
             let mut start = Position::new(selection.start().line, 0);
             let mut end = Position::new(end_line, cursor::line_len(lines, end_line));
-            if end_line == lines.len() - 1 && lines[end_line].is_empty() {
-                let above = end_line.checked_sub(1)?;
+            // Only a selection that spans lines leaves out the empty last line: a caret on it, or an empty
+            // document, has nothing above to reverse into (#350940).
+            if end_line == lines.len() - 1 && start.line < end_line && lines[end_line].is_empty() {
+                let above = end_line - 1;
                 end = Position::new(above, cursor::line_len(lines, above));
             }
             // `Range` keeps its start before its end.

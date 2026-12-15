@@ -406,6 +406,10 @@ fn reverse_lines_action() {
     // excludes end line when selection ends at column 1
     assert_eq!(reversed(&five, &[(2, 1, 4, 1)]).document().lines, ["line1", "line3", "line2", "line4", "line5"]);
     assert_eq!(reversed(&["omicron", "beta", "alpha"], &[(2, 1, 2, 4)]).document().lines, ["alpha", "beta", "omicron"]);
+    // does not duplicate a line when another cursor is on the empty last line
+    assert_eq!(reversed(&["alice", "bob", "charlie", ""], &[(1, 1, 2, 4), (4, 1, 4, 1)]).document().lines, ["bob", "alice", "charlie", ""]);
+    // is a no-op on an empty document
+    assert_eq!(reversed(&[""], &[]).document().lines, [""]);
 }
 
 #[test]
