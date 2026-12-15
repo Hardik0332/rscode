@@ -76,7 +76,7 @@ The larger items: named layouts get settings per layout with a Layout tab in the
 ### M10 Settings and variables
 
 - [ ] rscode#690: Named layouts settings per layout (#352790, about 1,170 lines across `layout.ts`, `preferences`, `configuration`, `namedLayouts`): with `workbench.namedLayouts.enabled` (experimental, default off) each named layout holds its own settings, written by the Settings editor's new Layout tab and stored with the layout; a layout that hides the status bar or activity bar applies once the grid exists. Check: `port/tools/cargo-test -p app named_layouts settings_editor` and `-p config` with the configurationModels.test.ts, configurationEditing.test.ts and namedLayouts tests.
-- [ ] rscode#691: `configurationResolver`: `${pathListSeparator}` and its alias `${:}` (#352913); `${input:}`, `${env:}`, `${config:}` values containing `$&` or `$$` are inserted as they are (#350976). Check: `port/tools/cargo-test -p config variables` with configurationVariables.test.ts and configurationResolverService.test.ts cases.
+- [x] rscode#691: `configurationResolver`: `${pathListSeparator}` and its alias `${:}` (#352913); `${input:}`, `${env:}`, `${config:}` values containing `$&` or `$$` are inserted as they are (#350976). Check: `port/tools/cargo-test -p config variables` with configurationVariables.test.ts and configurationResolverService.test.ts cases.
 - [ ] rscode#692: Icon pickers (profiles, appearance) drop small and compact codicon variants (#352674). Check: `port/tools/cargo-test -p app profile_icon` with iconPicker.test.ts.
 
 ### M11 Workbench layout, editors and dialogs

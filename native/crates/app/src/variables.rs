@@ -146,7 +146,8 @@ fn evaluate_single_variable(
     config: &dyn Fn(&str) -> Option<Value>,
 ) -> Result<String, String> {
     let inner = &id[2..id.len() - 1];
-    let (variable, argument) = match inner.split_once(':') {
+    // `${:}` is the shorthand for `${pathListSeparator}`: its colon is the name, not a separator.
+    let (variable, argument) = match inner.split_once(':').filter(|_| inner != ":") {
         Some((name, arg)) => (name, Some(arg).filter(|arg| !arg.is_empty())),
         None => (inner, None),
     };
@@ -288,7 +289,8 @@ fn evaluate_single_variable(
             || id.to_string(),
             |path| path.to_string_lossy().into_owned(),
         )),
-        "pathSeparator" | "/" => Ok("/".to_string()),
+        "pathSeparator" | "/" => Ok(config::variables::PATH_SEPARATOR.to_string()),
+        "pathListSeparator" | ":" => Ok(config::variables::PATH_LIST_SEPARATOR.to_string()),
         _ => Ok(id.to_string()),
     }
 }
@@ -742,7 +744,6 @@ mod tests {
             ("${selectedText}", "hello"),
             ("${userHome}", "/Users/me"),
             ("${cwd}", "/VSCode/workspaceLocation"),
-            ("${pathSeparator}${/}", "//"),
             ("${execPath}", "${execPath}"),
         ];
         for (text, expected) in cases {
@@ -752,6 +753,16 @@ mod tests {
                 "{text}"
             );
         }
+        // base/common/path.ts `sep` and `delimiter` of the host, `${:}` being the list separator.
+        let separators = format!(
+            "{0}{0}{1}{1}",
+            config::variables::PATH_SEPARATOR,
+            config::variables::PATH_LIST_SEPARATOR
+        );
+        assert_eq!(
+            resolve("${pathSeparator}${/}${pathListSeparator}${:}", &context, &no_config).unwrap(),
+            separators
+        );
         context.folder = None;
         assert_eq!(resolve("${cwd}", &context, &no_config).unwrap(), "/tmp");
         context.file = Some(PathBuf::from("/VSCode/workspaceLocation/file"));

@@ -116,7 +116,7 @@ fn file_variables_follow_node_path_rules() {
     assert_eq!(resolve_text(workspace, "${fileBasenameNoExtension}", &context).unwrap(), "main.test");
     assert_eq!(resolve_text(workspace, "${fileDirnameBasename}", &context).unwrap(), "src");
     assert_eq!(resolve_text(workspace, "${fileWorkspaceFolderBasename}", &context).unwrap(), "workspaceLocation");
-    assert_eq!(resolve_text(workspace, "${pathSeparator}${/}${cwd}${userHome}", &context).unwrap(), "///VSCode/workspaceLocation/users/username");
+    assert_eq!(resolve_text(workspace, "${pathSeparator}${/}${cwd}${userHome}", &context).unwrap(), format!("{PATH_SEPARATOR}{PATH_SEPARATOR}/VSCode/workspaceLocation/users/username"));
     assert_eq!(resolve_text(None, "${cwd} ${execPath}", &context).unwrap(), "/cwd ${execPath}");
     context.file_path = Some(format!("{WORKSPACE}/file"));
     assert_eq!(resolve_text(workspace, "${relativeFileDirname}", &context).unwrap(), ".");
@@ -170,6 +170,46 @@ fn configuration_variables_with_invalid_accessor() {
     for text in ["abc ${env} xyz", "abc ${env:} xyz", "abc ${config} xyz", "abc ${config:} xyz", "abc ${config:editor} xyz", "abc ${config:editor..fontFamily} xyz", "abc ${config:editor.none.none2} xyz"] {
         assert!(resolve_text(Some(WORKSPACE), text, &context).is_err(), "{text}");
     }
+}
+
+#[test]
+fn splits_the_name_and_argument_at_the_first_colon_except_for_the_path_list_separator_shorthand() {
+    let parsed = |value: &str| {
+        let variable = parse_configuration_variable(value, 0).unwrap().0;
+        (variable.inner, variable.name, variable.arg)
+    };
+    let owned = |inner: &str, name: &str, arg: Option<&str>| (inner.to_string(), name.to_string(), arg.map(str::to_string));
+    assert_eq!(parsed("${pathListSeparator}"), owned("pathListSeparator", "pathListSeparator", None));
+    assert_eq!(parsed("${:}"), owned(":", ":", None));
+    assert_eq!(parsed("${/}"), owned("/", "/", None));
+    assert_eq!(parsed("${env:PATH}"), owned("env:PATH", "env", Some("PATH")));
+    assert_eq!(parsed("${command:name:argument}"), owned("command:name:argument", "command", Some("name:argument")));
+    assert_eq!(parsed("${input:}"), owned("input:", "input", Some("")));
+    assert_eq!(parsed("${::}"), owned("::", "", Some(":")));
+}
+
+#[test]
+fn path_list_separator_and_its_alias_are_the_hosts() {
+    let context = context(json!({}));
+    let expected = if cfg!(windows) { ";" } else { ":" };
+    assert_eq!(resolve_text(Some(WORKSPACE), "${pathListSeparator}", &context).unwrap(), expected);
+    assert_eq!(resolve_text(Some(WORKSPACE), "${:}", &context).unwrap(), expected);
+    assert_eq!(resolve_text(Some(WORKSPACE), "/usr/bin${pathListSeparator}/usr/local/bin", &context).unwrap(), format!("/usr/bin{expected}/usr/local/bin"));
+    assert_eq!(resolve_text(Some(WORKSPACE), "${pathSeparator}", &context).unwrap(), if cfg!(windows) { "\\" } else { "/" });
+}
+
+#[test]
+fn inserts_resolved_values_with_dollar_patterns_literally() {
+    let mut expression = Expression::parse(&json!({ "${env:KEY}": "--pid=${env:PID}", "selection": "${selectedText}" }));
+    while let Some(variable) = expression.unresolved().into_iter().next() {
+        let value = match variable.arg.as_deref() {
+            Some("KEY") => "a$&b",
+            Some("PID") => "$$",
+            _ => "echo $' $1",
+        };
+        expression.resolve(&variable, value.to_string());
+    }
+    assert_eq!(expression.to_object(), json!({ "a$&b": "--pid=$$", "selection": "echo $' $1" }));
 }
 
 #[test]
