@@ -1135,9 +1135,14 @@ impl Workbench {
         self.setting("scm.repositories.explorer") == json!(true) && self.scm_single_selection()
     }
 
+    /// scmInput.ts `_getEditorFontSize`: `scm.inputFontSize`, the input editor's `fontSize`.
+    pub(super) fn scm_input_font_size(&self) -> f32 {
+        self.setting("scm.inputFontSize").as_f64().unwrap_or(13.) as f32
+    }
+
     /// scmInput.ts `_getEditorLineHeight`: `scm.inputFontSize` times 1.5, rounded.
     pub(super) fn scm_input_line_height(&self) -> f32 {
-        (self.setting("scm.inputFontSize").as_f64().unwrap_or(13.) * 1.5).round() as f32
+        (self.scm_input_font_size() * 1.5).round()
     }
 
     /// scmInput.ts `SCMInputWidget.getContentHeight`: the value's lines with the editor's 2px top and bottom padding,
@@ -1188,12 +1193,15 @@ impl Workbench {
         let look = InputLook { password: false, placeholder: Some(placeholder), focused };
         let input = match editing {
             true => self.input_text(InputId::ScmInput, look, cx).into_any_element(),
-            false if provider.input.value.is_empty() => div().whitespace_nowrap().overflow_hidden().text_color(self.color("input.placeholderForeground")).child(look.placeholder.unwrap_or_default()).into_any_element(),
-            false if !provider.input.value.contains('\n') => div().whitespace_nowrap().overflow_hidden().child(provider.input.value.clone()).into_any_element(),
-            // Another repository's input editor shows all of its lines, as the focused one does, below its 2px padding.
+            // Another repository's input editor shows its placeholder or all of its lines, as the focused one does,
+            // from its 2px top padding.
             false => {
                 let line_height = px(self.scm_input_line_height());
-                let lines = provider.input.value.split('\n').map(|line| div().h(line_height).flex().items_center().whitespace_nowrap().child(line.to_string()));
+                let line = |text: String| div().h(line_height).flex().items_center().whitespace_nowrap().child(text);
+                let lines: Vec<_> = match provider.input.value.is_empty() {
+                    true => vec![line(look.placeholder.unwrap_or_default()).text_color(self.color("input.placeholderForeground"))],
+                    false => provider.input.value.split('\n').map(|text| line(text.to_string())).collect(),
+                };
                 div().size_full().overflow_hidden().pt(px(2.)).flex().flex_col().children(lines).into_any_element()
             }
         };
@@ -1206,8 +1214,10 @@ impl Workbench {
             // The editor's content height inside the 1px border.
             .h(px(self.scm_input_content_height(&provider.input.value) + 2.))
             .px(px(6.))
+            // scmInput.ts sets the editor's `fontSize` from `scm.inputFontSize`, with the line height.
+            .text_size(px(self.scm_input_font_size()))
             .flex()
-            .items_center()
+            .items_start()
             .rounded(px(if in_panel { 4. } else { 2. }))
             .bg(self.color("input.background"))
             .text_color(self.color("input.foreground"))

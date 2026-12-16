@@ -754,6 +754,9 @@ impl Workbench {
         // The distance between the lines of a value that holds several: the SCM input editor's `lineHeight`, else the
         // find widget's textarea's 19px.
         let multiline_height = px(if id == InputId::ScmInput { self.scm_input_line_height() } else { 19. });
+        // scmInput.ts: the SCM input is a code editor, so its first line, caret and placeholder sit at the 2px top
+        // padding whatever the field's height, and stay there when a line is added.
+        let top_aligned = id == InputId::ScmInput;
         let layout = view.text.clone();
         let focus = self.input_focus(id).clone();
         let workbench = cx.entity();
@@ -827,11 +830,12 @@ impl Workbench {
                                 kept.pop();
                                 line = shape(format!("{}\u{2026}", kept.iter().collect::<String>()), window);
                             }
-                            let _ = line.paint(point(bounds.origin.x, origin_y), line_height, gpui::TextAlign::Left, None, window, cx);
+                            let (top, height) = if top_aligned { (bounds.origin.y + px(2.), multiline_height) } else { (origin_y, line_height) };
+                            let _ = line.paint(point(bounds.origin.x, top), height, gpui::TextAlign::Left, None, window, cx);
                         }
                         let plain = |len: usize| TextRun { len, font: font.clone(), color: text_color.into(), background_color: None, underline: None, strikethrough: None };
-                        // The find widget's textarea: lines 19px apart below its 2px padding, scrolled to the caret.
-                        let multiline = display.contains('\n');
+                        // A multi-line value: lines `multiline_height` apart below the 2px padding, scrolled to the caret.
+                        let multiline = top_aligned || display.contains('\n');
                         let (line_height, content_top) = if multiline { (multiline_height, bounds.origin.y + px(2.)) } else { (line_height, origin_y) };
                         let mut lines = Vec::new();
                         let (mut byte_start, mut char_start) = (0, 0);
@@ -901,6 +905,15 @@ impl Workbench {
                 )
                 .size_full(),
             )
+    }
+}
+
+#[cfg(test)]
+impl Workbench {
+    /// The window y of an input's first line and its glyphs' font size, as last drawn.
+    pub(super) fn input_first_line(&self, id: InputId) -> (f32, f32) {
+        let text = self.input_view(id).text.borrow();
+        (text.top, text.lines.first().map_or(0., |(_, line)| f32::from(line.font_size)))
     }
 }
 
