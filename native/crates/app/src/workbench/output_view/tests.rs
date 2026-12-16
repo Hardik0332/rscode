@@ -361,6 +361,41 @@ fn title_actions_clear_scroll_lock_and_set_the_log_level(cx: &mut TestAppContext
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// developerActions.ts Configure Runtime Arguments (#901): argv.json opens pinned, written with main.ts's default
+/// comments when it is missing and left as it is when it exists.
+#[gpui::test]
+fn configure_runtime_arguments_opens_argv_json(cx: &mut TestAppContext) {
+    let (workbench, cx, _receiver, dir) = open(cx);
+    let argv = dir.join("home").join(".rscode").join("argv.json");
+    workbench.update(cx, |workbench, _| {
+        workbench.output.argv_file = argv.clone();
+        workbench.set_command_palette_menu(crate::command_palette::menu(&[]));
+    });
+    let listed = workbench.update_in(cx, |workbench, window, _| {
+        let context = workbench.key_context(window);
+        let picks = crate::command_palette::enabled_commands(&workbench.quick_access.menu, &context, &workbench.commands);
+        picks.into_iter().find(|pick| pick.id == "workbench.action.configureRuntimeArguments").map(|pick| pick.label)
+    });
+    assert_eq!(listed.as_deref(), Some("Preferences: Configure Runtime Arguments"), "the Command Palette lists it");
+    let configure = |workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext| {
+        let outcome = workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.action.configureRuntimeArguments", vec![], window, cx));
+        assert!(matches!(outcome, Outcome::Ready(Ok(_))));
+        workbench.read_with(cx, |workbench, _| {
+            let editor = workbench.editors.active().expect("argv.json is the active editor");
+            (editor.document().path.clone(), !editor.preview)
+        })
+    };
+
+    assert_eq!(configure(&workbench, cx), (argv.clone(), true));
+    let written = std::fs::read_to_string(&argv).unwrap();
+    assert!(written.starts_with("// This configuration file allows you to pass permanent command line arguments to RSCode."), "{written}");
+    assert!(written.ends_with("{\n\t// Use software rendering instead of hardware accelerated rendering.\n\t// This can help in cases where you see rendering issues in RSCode.\n\t// \"disable-hardware-acceleration\": true\n}"), "{written}");
+
+    std::fs::write(&argv, "{ \"enable-proposed-api\": [\"pub.ext\"] }").unwrap();
+    assert_eq!(configure(&workbench, cx).0, argv);
+    assert_eq!(std::fs::read_to_string(&argv).unwrap(), "{ \"enable-proposed-api\": [\"pub.ext\"] }");
+}
+
 /// defaultLogLevels.ts `setDefaultLogLevel`: argv.json gets the level, and the loggers at the old default follow.
 #[gpui::test]
 fn set_default_log_level_writes_argv(cx: &mut TestAppContext) {

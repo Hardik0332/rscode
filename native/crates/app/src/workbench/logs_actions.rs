@@ -1,6 +1,7 @@
 //! workbench/contrib/logs: Set Log Level..., Set Default Log Level, Show Window Log, Open Logs Folder and Open
 //! Extension Logs Folder (logs.contribution.ts, logsActions.ts), with output.contribution.ts Show Logs... and Open
-//! Log..., and logsDataCleaner.ts removing the folders of old sessions.
+//! Log..., and logsDataCleaner.ts removing the folders of old sessions; developerActions.ts Configure Runtime
+//! Arguments, which opens the argv.json the log levels live in.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -71,6 +72,16 @@ impl Workbench {
         });
         self.commands.register("workbench.action.showLogs", |workbench, _, window, cx| {
             workbench.show_logs_picker(window, cx);
+            Outcome::done()
+        });
+        // developerActions.ts `ConfigureRuntimeArgumentsAction`: argv.json, pinned. main.ts writes its default at the first
+        // start (`createDefaultArgvConfigSync`); the port writes it here when it is missing (port/notes.md, "Log levels").
+        self.commands.register("workbench.action.configureRuntimeArguments", |workbench, _, window, cx| {
+            let file = workbench.output.argv_file.clone();
+            if let Err(error) = log_levels::create_default_argv(&file, crate::product::name_short()) {
+                return Outcome::error(&format!("cannot write {}: {error}", file.display()));
+            }
+            workbench.open_file_in_active_group("file", file, true, window, cx);
             Outcome::done()
         });
         self.commands.register("workbench.action.openLogFile", |workbench, args, window, cx| {

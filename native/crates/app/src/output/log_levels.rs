@@ -29,6 +29,31 @@ pub fn argv_file(home: &Path) -> PathBuf {
     home.join(".rscode/argv.json")
 }
 
+/// main.ts `createDefaultArgvConfigSync`: argv.json with upstream's comments, when it does not exist yet.
+pub fn create_default_argv(file: &Path, product: &str) -> std::io::Result<()> {
+    if file.exists() {
+        return Ok(());
+    }
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let content = [
+        format!("// This configuration file allows you to pass permanent command line arguments to {product}."),
+        "// Only a subset of arguments is currently supported to reduce the likelihood of breaking".into(),
+        "// the installation.".into(),
+        "//".into(),
+        "// PLEASE DO NOT CHANGE WITHOUT UNDERSTANDING THE IMPACT".into(),
+        "//".into(),
+        format!("// NOTE: Changing this file requires a restart of {product}."),
+        "{".into(),
+        "\t// Use software rendering instead of hardware accelerated rendering.".into(),
+        format!("\t// This can help in cases where you see rendering issues in {product}."),
+        "\t// \"disable-hardware-acceleration\": true".into(),
+        "}".into(),
+    ];
+    std::fs::write(file, content.join("\n"))
+}
+
 /// log.ts `parseLogLevel`.
 pub fn parse_log_level(value: &str) -> Option<u8> {
     match value {
