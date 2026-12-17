@@ -69,10 +69,10 @@ impl Workbench {
     /// `InsertSnippetAction.runEditorCommand`: `snippet` inserts the text, `name` the language's snippet of that name,
     /// else the picker of the language at the cursor (or `langId`).
     fn insert_snippet_action(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        // scmInput.ts: the SCM input is a code editor of the `scminput` language with its own `SnippetController2`, so
-        // the snippet goes where its caret is, not into the active editor.
-        let scm_input = self.focused_input(window) == Some(InputId::ScmInput);
-        if !scm_input && self.editors.active().is_none() {
+        // A focused input that is a code editor with its own `SnippetController2` upstream takes the snippet at its
+        // caret, not the active editor.
+        let input = self.focused_input(window).and_then(snippet_input);
+        if input.is_none() && self.editors.active().is_none() {
             return;
         }
         let snippet = match args["snippet"].as_str() {
@@ -81,16 +81,18 @@ impl Workbench {
                 let language = match args["langId"].as_str() {
                     Some(language) if !self.languages.is_registered(language) => return,
                     Some(language) => language.to_owned(),
-                    None if scm_input => "scminput".to_owned(),
-                    None => {
-                        let Some(editor) = self.editors.active() else { return };
-                        let head = editor.selection().head;
-                        snippet_language(editor, head.line, head.column, &self.languages)
-                    }
+                    None => match input {
+                        Some((_, language)) => language.to_owned(),
+                        None => {
+                            let Some(editor) = self.editors.active() else { return };
+                            let head = editor.selection().head;
+                            snippet_language(editor, head.line, head.column, &self.languages)
+                        }
+                    },
                 };
                 let Some(name) = args["name"].as_str() else {
-                    // The SCM input's picker is not ported (a gap of the `workbench/contrib/scm` row).
-                    if !scm_input {
+                    // The inputs' picker is not ported (a gap of the `workbench/contrib/scm` row).
+                    if input.is_none() {
                         let path = self.editors.active().and_then(editor_path);
                         let options = SnippetGetOptions { include_disabled_snippets: true, include_no_prefix_snippets: true, ..SnippetGetOptions::default() };
                         let snippets = self.get_snippets(Some(&language), path.as_deref(), options);
@@ -103,23 +105,23 @@ impl Workbench {
                 snippet
             }
         };
-        if scm_input {
-            self.insert_snippet_into_scm_input(&snippet, window, cx);
-        } else {
-            self.insert_picked_snippet(&snippet, cx);
+        match input {
+            Some((id, language)) => self.insert_snippet_into_input(id, language, &snippet, window, cx),
+            None => self.insert_picked_snippet(&snippet, cx),
         }
     }
 
-    /// `SnippetController2.insert` in the SCM input: the snippet at the input's selection, its lines indented as the
-    /// insert line in the input model's indentation (`adjustWhitespace`), with `ModelBasedVariableResolver`'s line and
-    /// word variables, `CLIPBOARD` and the selected text resolved, the placeholders' defaults written and the first tab
-    /// stop selected. The input has no snippet session, so Tab does not move to the next stop.
-    fn insert_snippet_into_scm_input(&mut self, snippet: &Snippet, window: &mut Window, cx: &mut Context<Self>) {
+    /// `SnippetController2.insert` in a `snippet_input`: the snippet at the input's selection, its lines indented as
+    /// the insert line in the input model's indentation (`adjustWhitespace`), with `ModelBasedVariableResolver`'s line
+    /// and word variables, `CLIPBOARD` and the selected text resolved, the placeholders' defaults written and the first
+    /// tab stop selected. The input has no snippet session, so Tab does not move to the next stop.
+    fn insert_snippet_into_input(&mut self, id: InputId, language: &str, snippet: &Snippet, window: &mut Window, cx: &mut Context<Self>) {
         let clipboard = snippet.needs_clipboard().then(|| cx.read_from_clipboard().and_then(|item| item.text())).flatten();
-        let chars: Vec<char> = self.scm.input.value.chars().collect();
-        let range = self.scm.input.selected_range();
+        let Some(input) = self.input_box(id) else { return };
+        let chars: Vec<char> = input.value.chars().collect();
+        let range = input.selected_range();
         let (start, end) = (range.start.min(chars.len()), range.end.min(chars.len()));
-        let caret = self.scm.input.selection.1.min(chars.len());
+        let caret = input.selection.1.min(chars.len());
         // The line holding char `offset`: its index and its char range in the value.
         let line_at = |offset: usize| {
             let line_start = chars[..offset].iter().rposition(|&c| c == '\n').map_or(0, |newline| newline + 1);
@@ -132,10 +134,15 @@ impl Workbench {
         let current_line = text(caret_range);
         let (_, start_range) = line_at(start);
         let start_line = text(start_range.clone());
-        let word_definition = crate::editor::word_definition(&self.languages, "scminput");
+        let word_definition = crate::editor::word_definition(&self.languages, language);
         let current_word = crate::editor::smart_select::pattern_word_at(word_definition, &start_line, start - start_range.start).map(|word| text(start_range.start + word.start..start_range.start + word.end));
         let line_indent: String = chars[start_range.start..start].iter().take_while(|c| **c == ' ' || **c == '\t').collect();
-        let indentation = self.shown_scm_input_model().map_or(crate::editor::Indentation { tab_size: 4, indent_size: None, insert_spaces: true }, |model| model.document().indentation);
+        // The debug console's model is not kept; repl.ts creates it with the default options.
+        let model = match id {
+            InputId::ScmInput => self.shown_scm_input_model(),
+            _ => None,
+        };
+        let indentation = model.map_or(crate::editor::Indentation { tab_size: 4, indent_size: None, insert_spaces: true }, |model| model.document().indentation);
         let expanded = crate::editor::expand_snippet(&snippet.code_snippet(), &line_indent, true, indentation, |name| match name {
             "CLIPBOARD" => clipboard.clone(),
             "SELECTION" | "TM_SELECTED_TEXT" => Some(selected.clone()).filter(|text| !text.is_empty()),
@@ -145,7 +152,7 @@ impl Workbench {
             "TM_LINE_NUMBER" => Some((caret_line + 1).to_string()),
             _ => None,
         });
-        self.edit_input_box(InputId::ScmInput, window, cx, |input| {
+        self.edit_input_box(id, window, cx, |input| {
             let start = input.selected_range().start;
             input.insert(None, &expanded.text);
             input.selection = (start + expanded.selection.start, start + expanded.selection.end);
@@ -532,6 +539,16 @@ fn capped(snippets: &[Snippet], overflow: Value, action: impl Fn(&Snippet) -> Va
         actions.push(action(snippet));
     }
     actions
+}
+
+/// The inputs that are code editors with their own `SnippetController2` upstream, and their model's language:
+/// scmInput.ts's `scminput` model, and repl.ts's input model, created without a language.
+fn snippet_input(id: InputId) -> Option<(InputId, &'static str)> {
+    match id {
+        InputId::ScmInput => Some((id, "scminput")),
+        InputId::DebugConsole => Some((id, crate::languages::PLAINTEXT)),
+        _ => None,
+    }
 }
 
 fn editor_path(editor: &crate::editor::OpenEditor) -> Option<String> {
