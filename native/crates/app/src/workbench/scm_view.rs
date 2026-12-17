@@ -713,7 +713,9 @@ impl Workbench {
                     name: crate::nls::localize_key(Some("vs/workbench/contrib/scm/browser/activity#status.scm"), "Source Control").into_owned(),
                     text: command["title"].as_str().unwrap_or_default().to_string(),
                     tooltip: Some(tooltip),
-                    command: command["id"].as_str().map(|id| json!({ "id": id, "arguments": command["arguments"] })),
+                    // `command: command.id ? command : undefined`: the Git extension blanks the id while a sync runs,
+                    // and the item then takes no click.
+                    command: command["id"].as_str().filter(|id| !id.is_empty()).map(|id| json!({ "id": id, "arguments": command["arguments"] })),
                     color: None,
                     background_color: None,
                     kind: None,

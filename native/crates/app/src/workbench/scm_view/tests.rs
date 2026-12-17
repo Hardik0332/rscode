@@ -313,6 +313,26 @@ fn the_scm_input_keeps_its_first_line_at_the_top_in_its_font_size(cx: &mut TestA
     assert_eq!(first_line(&workbench, cx), (3., 20., 2. * 30. + 4. + 2.));
 }
 
+/// activity.ts `_updateStatusBar` (#1057): a status bar command with an empty id, as the Git extension's sync item has
+/// while a sync runs, gives an entry with no command, so it takes no click and runs no command `''`.
+#[gpui::test]
+fn a_status_bar_command_without_an_id_takes_no_click(cx: &mut TestAppContext) {
+    let (workbench, _receiver, cx) = workbench_in("scm-status-empty-command", cx);
+    workbench.update_in(cx, |workbench, window, cx| {
+        drop(workbench.handle_scm_request("$registerSourceControl", &register(0, "/w/zeta"), window, cx));
+        let commands = json!([
+            { "id": "git.checkout", "title": "$(git-branch) main" },
+            { "id": "", "title": "$(sync~spin)", "tooltip": "Synchronizing Changes..." }
+        ]);
+        drop(workbench.handle_scm_request("$updateSourceControl", &[json!(0), json!({ "statusBarCommands": commands })], window, cx));
+    });
+    cx.run_until_parked();
+    let entries = workbench.read_with(cx, |workbench, _| {
+        workbench.status_entries.iter().filter(|entry| entry.entry_id.starts_with("status.scm.")).map(|entry| (entry.entry_id.clone(), entry.command.clone())).collect::<Vec<_>>()
+    });
+    assert_eq!(entries, [("status.scm.0".to_string(), Some(json!({ "id": "git.checkout", "arguments": null }))), ("status.scm.1".to_string(), None)]);
+}
+
 /// scmViewService.ts: a click selects one repository, Cmd+click adds one in `multiple` mode, `single` mode keeps the
 /// first shown, and `toggleRepositoryVisibility` in `single` mode swaps the shown repository.
 #[gpui::test]
