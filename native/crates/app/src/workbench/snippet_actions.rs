@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::Workbench;
 use super::editor_status::label_item;
+use super::input_box_view::InputId;
 use super::snippet_completions::snippet_language;
 use super::snippet_controller::SnippetInsert;
 use crate::commands::Outcome;
@@ -68,6 +69,12 @@ impl Workbench {
     /// `InsertSnippetAction.runEditorCommand`: `snippet` inserts the text, `name` the language's snippet of that name,
     /// else the picker of the language at the cursor (or `langId`).
     fn insert_snippet_action(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        // scmInput.ts: the SCM input is a code editor with its own `SnippetController2`, so the snippet goes where its
+        // caret is, not into the active editor.
+        if self.focused_input(window) == Some(InputId::ScmInput) {
+            self.insert_snippet_into_scm_input(args, window, cx);
+            return;
+        }
         let Some(editor) = self.editors.active() else { return };
         if let Some(body) = args["snippet"].as_str() {
             let snippet = Snippet { body: body.to_owned(), snippet_source: SnippetSource::User, snippet_identifier: String::new(), ..empty_snippet() };
@@ -93,6 +100,38 @@ impl Workbench {
         let options = SnippetGetOptions { include_disabled_snippets: true, include_no_prefix_snippets: true, ..SnippetGetOptions::default() };
         let snippets = self.get_snippets(Some(&language), path.as_deref(), options);
         self.pick_snippet(snippets, window, cx);
+    }
+
+    /// `InsertSnippetAction` in the SCM input: `snippet`, or the `scminput` snippet called `name`, at the input's
+    /// selection, with `CLIPBOARD` and the selected text resolved, the placeholders' defaults written and the first tab
+    /// stop selected. The input has no snippet session, so Tab does not move to the next stop; without `snippet` or
+    /// `name`, nothing is inserted (upstream's picker of `scminput` snippets is not ported).
+    fn insert_snippet_into_scm_input(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let snippet = match (args["snippet"].as_str(), args["name"].as_str()) {
+            (Some(body), _) => Snippet { body: body.to_owned(), snippet_source: SnippetSource::User, snippet_identifier: String::new(), ..empty_snippet() },
+            (None, Some(name)) => {
+                let options = SnippetGetOptions { include_no_prefix_snippets: true, ..SnippetGetOptions::default() };
+                let Some(snippet) = self.get_snippets(Some("scminput"), None, options).into_iter().find(|snippet| snippet.name == name) else { return };
+                snippet
+            }
+            (None, None) => return,
+        };
+        let clipboard = snippet.needs_clipboard().then(|| cx.read_from_clipboard().and_then(|item| item.text())).flatten();
+        let selected = self.scm.input.selected_text();
+        let indentation = crate::editor::Indentation { tab_size: 4, indent_size: None, insert_spaces: true };
+        let expanded = crate::editor::expand_snippet(&snippet.code_snippet(), "", false, indentation, |name| match name {
+            "CLIPBOARD" => clipboard.clone(),
+            "SELECTION" | "TM_SELECTED_TEXT" => Some(selected.clone()).filter(|text| !text.is_empty()),
+            _ => None,
+        });
+        self.edit_input_box(InputId::ScmInput, window, cx, |input| {
+            let start = input.selected_range().start;
+            input.insert(None, &expanded.text);
+            input.selection = (start + expanded.selection.start, start + expanded.selection.end);
+        });
+        if !snippet.snippet_identifier.is_empty() {
+            self.update_snippet_usage(&snippet.snippet_identifier);
+        }
     }
 
     /// `getSurroundableSnippets`: the snippets of the language at the cursor that use the selection.

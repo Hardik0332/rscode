@@ -313,6 +313,39 @@ fn the_scm_input_keeps_its_first_line_at_the_top_in_its_font_size(cx: &mut TestA
     assert_eq!(first_line(&workbench, cx), (3., 20., 2. * 30. + 4. + 2.));
 }
 
+/// snippetController2 in scmInput.ts (#966): `editor.action.insertSnippet` with the SCM input focused writes the snippet
+/// there, at its selection with `$TM_SELECTED_TEXT` resolved and the first placeholder selected, not into the active
+/// editor.
+#[gpui::test]
+fn insert_snippet_writes_into_the_focused_scm_input(cx: &mut TestAppContext) {
+    let (workbench, _receiver, cx) = workbench_in("scm-input-snippet", cx);
+    cx.simulate_resize(gpui::size(gpui::px(1024.), gpui::px(768.)));
+    let file = std::env::temp_dir().join(format!("code-gpui-scm-input-snippet-{}.txt", std::process::id()));
+    std::fs::write(&file, "file text").unwrap();
+    workbench.update_in(cx, |workbench, window, cx| {
+        workbench.open_file(file.clone(), true, window, cx);
+        drop(workbench.handle_scm_request("$registerSourceControl", &register(0, "/w/zeta"), window, cx));
+        drop(workbench.execute_command("workbench.view.scm", vec![], window, cx));
+        workbench.set_part_hidden(crate::workbench::layout::Part::SideBar, false, cx);
+        workbench.focus_scm_input(window, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_input("fix");
+    workbench.update_in(cx, |workbench, window, cx| {
+        drop(workbench.execute_command("editor.action.selectAll", vec![], window, cx));
+        drop(workbench.execute_command("editor.action.insertSnippet", vec![json!({ "snippet": "feat($TM_SELECTED_TEXT): ${1:subject}" })], window, cx));
+    });
+    cx.run_until_parked();
+    let (value, selected, file_text) = workbench.read_with(cx, |workbench, _| {
+        let input = &workbench.scm.input;
+        (workbench.scm.model.provider(0).unwrap().input.value.clone(), input.selected_text(), workbench.editors.active().map(|editor| editor.document().lines.join("\n")))
+    });
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(value, "feat(fix): subject");
+    assert_eq!(selected, "subject", "the first placeholder is selected");
+    assert_eq!(file_text.as_deref(), Some("file text"), "the active editor is left as it is");
+}
+
 /// scmViewService.ts: a click selects one repository, Cmd+click adds one in `multiple` mode, `single` mode keeps the
 /// first shown, and `toggleRepositoryVisibility` in `single` mode swaps the shown repository.
 #[gpui::test]
